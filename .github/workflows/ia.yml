@@ -1,15 +1,28 @@
-name: Integracao IA - MOOV
+name: Revisão opcional do último commit com Claude
 
-on: [push]
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_api:
+        description: "Enviar o diff à Anthropic e autorizar possível custo de API"
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
   analise_completa:
+    if: inputs.confirm_api && github.ref == 'refs/heads/main'
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - name: Baixar o código
         uses: actions/checkout@v4
         with:
           fetch-depth: 2
+          persist-credentials: false
 
       - name: Preparar ambiente
         uses: actions/setup-python@v5
@@ -45,8 +58,8 @@ jobs:
                   messages=[{'role': 'user', 'content': mensagem}]
               )
               texto = resposta.content[0].text
-          except Exception as e:
-              texto = f'Erro ao conectar: {e}'
+          except Exception:
+              raise SystemExit('A revisão externa não foi concluída.') from None
 
           # Salva o relatório no painel do GitHub
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:

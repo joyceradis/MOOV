@@ -1,20 +1,25 @@
-name: Cerco de Seguranca - MOOV
+name: Ensaio manual de aprovação do MOOV (sem publicação)
 
 on:
-  push:
-    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   testes_ia:
     runs-on: ubuntu-latest
     steps:
-      - name: Simulacao de testes dos robos
-        run: echo "Robos testando alteracoes... Tudo validado!"
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Conferir métricas com dados fictícios
+        run: node --test tests/metrics.test.mjs
 
   publicacao_oficial:
     needs: testes_ia
     runs-on: ubuntu-latest
     environment: Producao
     steps:
-      - name: Entrar em producao
-        run: echo "Autorizado pela Joyce! Codigo publicado com sucesso."
+      - name: Registrar fim da simulação
+        run: echo "Ensaio concluído. Nenhuma versão foi publicada."

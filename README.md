@@ -1,10 +1,14 @@
-# MOOV · Governança da frota de ambulâncias
+# MOOV · Gestão de ambulâncias
 
-Ferramenta de apoio à **gestão** (pública ou privada) de frotas de ambulâncias contratadas — por exemplo, a frota municipal que atende UBS, pronto-atendimentos e hospitais —, com foco em **rastreabilidade jurídica e de uso de recursos**: cada solicitação/regulação tem um código, cada etapa tem um registro com horário e responsável, e a gestão enxerga tempos, retenções, km e lacunas documentais.
+[Explorar a frota simulada](https://joyceradis.github.io/MOOV/) · [Arquitetura](docs/arquitetura.md) · [Testes de métricas](tests/metrics.test.mjs) · [Portfólio](https://github.com/joyceradis)
 
-**Não é rastreamento de localização.** O mapa é esquemático: a posição exibida decorre da última etapa registrada (origem, trajeto, destino), não de GPS.
+Quanto tempo uma ambulância ficou retida no destino? Quais viagens têm quilometragem comprovada? O MOOV organiza as etapas de cada solicitação por código, horário e responsável para quem fiscaliza uma frota contratada.
 
-> **Estado atual: dois modos, ambos com dados 100% fictícios.** Publicado como site estático (GitHub Pages), é uma **demonstração**: registros ficam apenas no `localStorage` do navegador. Rodando com o servidor (`node server/main.mjs serve`), funciona **conectado**: login, banco, trilha de auditoria e links da ponta (ver abaixo). Ainda **sem deploy**, sem integração com regulação, SAMU 192 ou prontuário. Não inserir dados reais de pacientes ou profissionais.
+Na demonstração, selecione um veículo e confira a **cronologia**. Na seção **Gestão**, veja quais intervalos entram nas médias. Quando falta a leitura final do hodômetro, a distância fica indeterminada.
+
+O mapa mostra a última etapa registrada, sem rastreamento por GPS. Todos os dados são fictícios.
+
+**Modos de uso** · A demonstração pública salva registros apenas no navegador. A versão com servidor inclui login, banco e trilha de auditoria e ainda não está publicada. Não há integração com regulação, SAMU 192 ou prontuários. Use somente dados simulados.
 
 ## O que funciona hoje
 
@@ -69,7 +73,9 @@ npm run check && npm test
 - `tests/smoke.test.mjs` — avisos, CSP, ausência de script inline/CDN, integridade do Leaflet versionado, links.
 - `tests/browser.test.mjs` — Chromium real: painel, filtros, fluxo ponta → painel, XSS, exportação, modo sem mapa, teclado, layout móvel. Toda requisição externa é bloqueada e verificada.
 
-A CI (`.github/workflows/static-audit.yml`) roda os três em cada PR. CI verde não substitui homologação com usuários reais.
+A [auditoria automática](.github/workflows/static-audit.yml) executa a verificação de sintaxe e a suíte de testes em PRs e envios à branch principal. Para conferir só as métricas sem instalar pacotes, execute `node --test tests/metrics.test.mjs`.
+
+As revisões com Claude e OpenAI exigem execução manual na branch principal e confirmação de possível custo. O ensaio de aprovação também é manual e não publica o produto.
 
 ## Estrutura
 
