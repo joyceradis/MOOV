@@ -1,26 +1,17 @@
-// Conexão com o servidor MOOV. Se a página foi entregue pelo servidor (GET /api/health responde),
-// o painel e as páginas usam a API com login; senão (GitHub Pages, arquivo local), seguem em modo demonstração.
-// A sessão fica em sessionStorage (some ao fechar a aba); o link da ponta vem no fragmento # e nunca vai à URL do servidor.
+// Conexão com o servidor MOOV e utilitários compartilhados de sessão, links da ponta e tema visual.
 (function (global) {
   const SESSION_KEY = "moov-session";
   const LINK_KEY = "moov-link-";
+  const THEME_KEY = "moov-theme";
   const ROLE_LABEL = { admin: "Administração", gestor: "Gestão", regulacao: "Regulação" };
   const PROFILE_PAGES = [["motorista", "Motorista"], ["enfermagem", "Equipe"], ["destino", "Destino"]];
 
   function storage(kind) {
-    try {
-      return global[kind];
-    } catch {
-      return null;
-    }
+    try { return global[kind]; } catch { return null; }
   }
 
   function read(key) {
-    try {
-      return storage("sessionStorage")?.getItem(key) || null;
-    } catch {
-      return null;
-    }
+    try { return storage("sessionStorage")?.getItem(key) || null; } catch { return null; }
   }
 
   function write(key, value) {
@@ -28,9 +19,7 @@
       const s = storage("sessionStorage");
       if (value === null) s?.removeItem(key);
       else s?.setItem(key, value);
-    } catch {
-      // Sem sessionStorage: a sessão vale só enquanto a página estiver aberta.
-    }
+    } catch { /* sem sessionStorage */ }
   }
 
   const memory = {};
@@ -38,6 +27,30 @@
   function setSession(token) {
     memory.session = token;
     write(SESSION_KEY, token);
+  }
+
+  function initTheme(buttonSelector = "#themeToggle") {
+    const saved = read(THEME_KEY);
+    if (saved === "dark") document.documentElement.dataset.theme = "dark";
+    const btn = document.querySelector(buttonSelector);
+    if (!btn) return;
+    const syncLabel = () => {
+      const dark = document.documentElement.dataset.theme === "dark";
+      btn.setAttribute("aria-pressed", String(dark));
+      btn.textContent = dark ? "Tema claro" : "Tema escuro";
+    };
+    syncLabel();
+    btn.addEventListener("click", () => {
+      const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      if (next === "dark") {
+        document.documentElement.dataset.theme = "dark";
+        write(THEME_KEY, "dark");
+      } else {
+        delete document.documentElement.dataset.theme;
+        write(THEME_KEY, null);
+      }
+      syncLabel();
+    });
   }
 
   class ApiError extends Error {
@@ -61,13 +74,10 @@
     }
     const type = res.headers.get("content-type") || "";
     const payload = type.includes("application/json") ? await res.json().catch(() => null) : await res.text();
-    if (!res.ok) {
-      throw new ApiError(res.status, (payload && payload.error) || `Erro ${res.status}.`);
-    }
+    if (!res.ok) throw new ApiError(res.status, (payload && payload.error) || `Erro ${res.status}.`);
     return payload;
   }
 
-  // Chamada autenticada como usuário; sessão expirada volta para a tela de login.
   async function call(method, path, body) {
     try {
       return await request(method, path, { body, auth: `Bearer ${getSession()}` });
@@ -80,7 +90,6 @@
     }
   }
 
-  // Detecta o servidor uma vez por página.
   let detected = null;
   function detect() {
     if (!detected) {
@@ -102,7 +111,6 @@
     return node;
   }
 
-  // Tela de login sobre a página. Resolve com o usuário quando o perfil é um dos aceitos.
   function loginScreen(roles, title) {
     document.body.classList.add("auth-pending");
     return new Promise(resolve => {
@@ -148,15 +156,12 @@
     });
   }
 
-  // Usa a sessão guardada se ainda valer; senão pede login.
   async function ensureLogin(roles, title) {
     if (getSession()) {
       try {
         const me = await request("GET", "/api/me", { auth: `Bearer ${getSession()}` });
         if (roles.includes(me.role)) return me;
-      } catch {
-        // Sessão expirada ou inválida: pede login de novo.
-      }
+      } catch { /* sessão inválida */ }
       setSession(null);
     }
     return loginScreen(roles, title);
@@ -169,9 +174,6 @@
     global.location.reload();
   }
 
-  // ---------- links da ponta ----------
-
-  // Emite os três links (motorista, equipe, destino) de uma solicitação e devolve os endereços completos.
   async function issueFrontLinks(code) {
     const links = [];
     for (const [profile, label] of PROFILE_PAGES) {
@@ -181,10 +183,9 @@
     return links;
   }
 
-  // Links já gerados nesta página (só em memória), para não sumirem quando o painel se atualiza.
   const issued = new Map();
 
-  function renderLinks(wrap, links) {
+  function renderLinks(wrap, code, links) {
     const hours = new Date(links[0].expiresAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
     const list = el("ul", { class: "link-list" });
     for (const link of links) {
@@ -202,37 +203,57 @@
         el("a", { href: link.href, target: "_blank", rel: "noopener noreferrer", text: "Abrir" }),
         copy));
     }
-    wrap.replaceChildren(
-      el("small", { text: `Envie cada link só para a pessoa do perfil. Valem até ${hours} e podem ser revogados pela regulação.` }),
-      list);
+    const revokeBtn = el("button", { type: "button", class: "ghost-button danger-ghost", text: "Revogar links ativos" });
+    const statusNote = el("small", { text: `Envie cada link só para a pessoa do perfil. Valem até ${hours} e podem ser revogados pela regulação.` });
+    revokeBtn.addEventListener("click", async () => {
+      revokeBtn.disabled = true;
+      try {
+        const res = await call("POST", `/api/requests/${encodeURIComponent(code)}/links/revoke`);
+        issued.delete(code);
+        wrap.replaceChildren(
+          el("small", { text: `${res.revoked} link(s) revogado(s). Gere novos links caso necessário.` }),
+          buildGenerateButton(wrap, code)
+        );
+      } catch (error) {
+        statusNote.textContent = `Falha ao revogar: ${error.message}`;
+        revokeBtn.disabled = false;
+      }
+    });
+    wrap.replaceChildren(statusNote, list, el("div", { class: "front-links-actions" }, revokeBtn));
   }
 
-  // Bloco com botão "Gerar links da ponta"; ao gerar, mostra os links com botão de copiar.
-  function frontLinksBlock(code) {
-    const wrap = el("div", { class: "front-links" });
-    const cached = issued.get(code);
-    if (cached && Date.parse(cached[0].expiresAt) > Date.now()) {
-      renderLinks(wrap, cached);
-      return wrap;
-    }
+  function buildGenerateButton(wrap, code) {
     const button = el("button", { type: "button", class: "ghost-button", text: "Gerar links da ponta" });
-    const note = el("small", { text: "Links individuais para motorista, equipe e destino desta solicitação." });
-    wrap.append(note, button);
     button.addEventListener("click", async () => {
       button.disabled = true;
       try {
         const links = await issueFrontLinks(code);
         issued.set(code, links);
-        renderLinks(wrap, links);
+        renderLinks(wrap, code, links);
       } catch (error) {
+        const note = wrap.querySelector("small") || el("small");
         note.textContent = `Não foi possível gerar os links: ${error.message}`;
+        if (!note.parentElement) wrap.prepend(note);
         button.disabled = false;
       }
     });
+    return button;
+  }
+
+  function frontLinksBlock(code) {
+    const wrap = el("div", { class: "front-links" });
+    const cached = issued.get(code);
+    if (cached && Date.parse(cached[0].expiresAt) > Date.now()) {
+      renderLinks(wrap, code, cached);
+      return wrap;
+    }
+    wrap.append(
+      el("small", { text: "Links individuais para motorista, equipe e destino desta solicitação." }),
+      buildGenerateButton(wrap, code)
+    );
     return wrap;
   }
 
-  // Token do link da ponta: lido do fragmento (#link=...), guardado na aba e removido da barra de endereço.
   function takeLinkToken(profile) {
     const match = /(?:^#|&)link=([A-Za-z0-9_-]{20,200})/.exec(global.location.hash);
     if (match) {
@@ -245,5 +266,5 @@
 
   const ponta = (method, path, token, body) => request(method, path, { body, auth: `Link ${token}` });
 
-  global.MOOV_API = { ROLE_LABEL, ApiError, detect, call, ensureLogin, logout, frontLinksBlock, takeLinkToken, ponta, el };
+  global.MOOV_API = { ROLE_LABEL, ApiError, detect, call, ensureLogin, logout, frontLinksBlock, takeLinkToken, ponta, el, initTheme };
 })(typeof window !== "undefined" ? window : globalThis);
