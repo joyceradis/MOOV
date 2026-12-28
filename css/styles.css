@@ -1767,12 +1767,9 @@ textarea:focus-visible {
   }
 }
 
-/* ---------- Relatório para impressão ---------- */
 .print-only { display: none; }
 
-@media print {
-  /* ---------- Alto Padrão: Tema Escuro, Trilha de 8 Etapas, Medidores e Busca ---------- */
-
+/* ---------- Alto Padrão: Tema Escuro, Trilha de 8 Etapas, Medidores e Busca ---------- */
 :root[data-theme="dark"] {
   --bg: #0b1120;
   --panel: #111827;
@@ -1917,11 +1914,33 @@ textarea:focus-visible {
 }
 
 @media (max-width: 520px) {
+  .appbar {
+    gap: 8px;
+    padding: 0 10px;
+  }
+
+  .brand-mark {
+    gap: 6px;
+    font-size: 17px;
+  }
+
   .theme-toggle {
+    margin-left: auto;
+    min-height: 32px;
+    padding: 6px 9px;
+    font-size: 11.5px;
+  }
+
+  .appbar .primary-button {
+    margin-left: 0;
+    min-height: 32px;
     padding: 6px 10px;
-    font-size: 12px;
+    font-size: 11.5px;
   }
 }
+
+/* ---------- Relatório para impressão ---------- */
+@media print {
   @page { size: A4; margin: 14mm; }
   :root {
     --text: #10202e;
