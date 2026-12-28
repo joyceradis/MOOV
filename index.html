@@ -23,7 +23,9 @@
     <nav class="appbar-nav" aria-label="Seções">
       <a href="#aoVivo">Ao vivo</a>
       <a href="#gestao">Gestão</a>
+      <a href="#metodologia">Metodologia</a>
     </nav>
+    <button id="themeToggle" type="button" class="ghost-button theme-toggle" aria-pressed="false">Tema escuro</button>
     <a class="primary-button" href="./pages/regulacao.html">Página da regulação</a>
   </header>
   <p class="demo-notice" role="note"><strong>Dados simulados</strong> · Demonstração técnica; não representa ambulâncias, pacientes ou eventos em tempo real.</p>
@@ -34,7 +36,6 @@
       <div id="printHeader"></div>
     </section>
 
-    <!-- Ao vivo: mapa em tela cheia com as ambulâncias municipais em destaque -->
     <section class="live map-card no-print" id="aoVivo" aria-label="Ao vivo">
       <div id="map" role="region" aria-label="Mapa esquemático das ambulâncias e solicitações"></div>
 
@@ -72,7 +73,6 @@
       </p>
     </section>
 
-    <!-- Gestão: indicadores, tabelas e relatórios do contrato -->
     <section class="gestao" id="gestao" aria-labelledby="gestaoTitle">
       <header class="gestao-head">
         <div>
@@ -87,6 +87,14 @@
       </header>
 
       <section class="filter-bar no-print" aria-label="Filtros">
+        <label>Busca rápida
+          <input id="searchFilter" type="search" autocomplete="off" placeholder="Código, regulação, unidade... (/)" />
+        </label>
+        <label>Data
+          <select id="dateFilter">
+            <option value="all">Todas</option>
+          </select>
+        </label>
         <label>Tipo de fluxo
           <select id="flowType">
             <option value="all">Todos</option>
@@ -107,6 +115,14 @@
         <label>Destino
           <select id="destinationFilter">
             <option value="all">Todos</option>
+          </select>
+        </label>
+        <label>Situação
+          <select id="alertFilter">
+            <option value="all">Todas</option>
+            <option value="alert">Com alerta ativo</option>
+            <option value="gap">Com lacuna documental</option>
+            <option value="retention">Retido no destino</option>
           </select>
         </label>
         <button id="resetFilters" type="button" class="ghost-button">Limpar filtros</button>
@@ -223,7 +239,11 @@
           <span id="clockLabel">Relógio da demonstração</span>
           <p><strong id="demoClock">--</strong></p>
           <p id="localCount" class="muted">Nenhum registro local.</p>
-          <button id="resetDemo" type="button" class="ghost-button">Apagar registros locais</button>
+          <div class="note-actions">
+            <button id="resetDemo" type="button" class="ghost-button">Apagar registros locais</button>
+            <button id="verifyAuditBtn" type="button" class="ghost-button" hidden>Verificar trilha SHA-256</button>
+          </div>
+          <p id="auditStatus" class="audit-status muted small" role="status" hidden></p>
         </article>
         <article class="note-card">
           <span>Separação de responsabilidade</span>
@@ -234,7 +254,7 @@
         </article>
       </section>
 
-      <section class="panel architecture">
+      <section class="panel architecture" id="metodologia">
         <span>Limites metodológicos</span>
         <h3>O que estes números significam</h3>
         <div class="architecture-grid">
