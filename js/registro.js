@@ -1,6 +1,4 @@
-// Páginas da ponta (motorista, equipe, destino). Mostram apenas dados logísticos e registram a próxima etapa.
-// Conectadas ao servidor: abertas pelo link individual emitido pela regulação (#link=...), gravam pela API.
-// Demonstração: abertas com ?codigo=<código>, gravam no armazenamento local do navegador.
+// js/registro.js — versão aprimorada com dica contextual de hodômetro e suporte a tema
 (function () {
   const M = window.MOOV_METRICS;
   const S = window.MOOV_STORE;
@@ -8,13 +6,8 @@
   const CODE_PATTERN = /^[A-Z0-9-]{5,40}$/;
   const PROFILE_LABEL = { motorista: "motorista", enfermagem: "equipe", destino: "destino" };
 
-  function $(selector) {
-    return document.querySelector(selector);
-  }
-
-  function unitName(id) {
-    return MOOV_DATA.units.find(unit => unit.id === id)?.name || "—";
-  }
+  const $ = selector => document.querySelector(selector);
+  const unitName = id => MOOV_DATA.units.find(unit => unit.id === id)?.name || "—";
 
   function setText(selector, value) {
     const el = $(selector);
@@ -31,7 +24,6 @@
     return { code: CODE_PATTERN.test(raw) ? raw : "", invalid: raw !== "" && !CODE_PATTERN.test(raw) };
   }
 
-  // Monta a observação a partir dos campos marcados com data-note-label (sem dados de paciente).
   function collectNote(form) {
     const parts = [];
     form.querySelectorAll("[data-note-label]").forEach(field => {
@@ -56,6 +48,8 @@
     const events = M.eventsFor(request, S.loadEvents());
     const next = M.nextStage(events);
     const last = events[events.length - 1];
+    const prevKm = events.filter(e => Number.isFinite(e.km)).map(e => e.km).pop();
+
     setText("#sumCode", request.code);
     setText("#sumRegulation", request.regulationCode);
     setText("#sumOrigin", unitName(request.originId));
@@ -72,10 +66,9 @@
     } else if (!allowed.includes(next.key)) {
       blocked = `Próxima etapa: ${next.label} — registro pelo perfil ${next.profile}.`;
     }
-    showStage(next, blocked);
+    showStage(next ? { ...next, minKm: prevKm } : null, blocked);
   }
 
-  // Mostra a próxima etapa do perfil ou o motivo do bloqueio (comum aos dois modos).
   function showStage(next, blocked) {
     show("#stageForm", !blocked);
     show("#blockedMessage", Boolean(blocked));
@@ -87,11 +80,12 @@
       show("#kmGroup", Boolean(next.requiresKm));
       km.required = Boolean(next.requiresKm);
       km.disabled = !next.requiresKm;
+      setText("#kmHint", next.requiresKm && Number.isFinite(next.minKm)
+        ? `Leitura anterior registrada na saída: ${next.minKm} km.`
+        : "");
     }
     $("#stageForm").dataset.stage = next.key;
   }
-
-  // ---------- modo conectado ----------
 
   async function renderLive(profile, token) {
     if (!token) {
@@ -124,7 +118,6 @@
     return view;
   }
 
-  // Sem link válido: só a mensagem, sem o campo de código da demonstração.
   function liveMessage(text) {
     show("#requestView", false);
     show("#codeLookup", true);
@@ -167,7 +160,6 @@
       button.focus();
     });
 
-    // Registro de outro perfil (ex.: equipe registrou o embarque) libera a etapa desta página.
     if (await renderLive(profile, token)) {
       setInterval(() => renderLive(profile, token), 30000);
     }
@@ -180,9 +172,8 @@
     box.textContent = text;
   }
 
-  // ---------- início ----------
-
   async function init() {
+    API.initTheme();
     const profile = document.body.dataset.profile;
     if (await API.detect()) {
       await initLive(profile);
@@ -226,7 +217,6 @@
       button?.focus();
     });
 
-    // Registro feito em outra aba (outro perfil) libera ou bloqueia a etapa desta página.
     window.addEventListener("storage", event => {
       if (event.key === null || event.key.startsWith("moov-demo-")) render(profile, code);
     });
