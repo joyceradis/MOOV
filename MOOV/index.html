@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' https://router.project-osrm.org; form-action 'none'; base-uri 'none'; object-src 'none'" />
+  <meta name="referrer" content="no-referrer" />
+  <meta name="theme-color" content="#0d9488" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32x32.png" />
+  <link rel="shortcut icon" href="./favicon.ico" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+  <title>MOOV | Frota de ambulâncias</title>
+  <link rel="stylesheet" href="./vendor/leaflet-1.9.4/leaflet.css" />
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+
+<body class="dashboard">
+  <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+
+  <header class="appbar no-print">
+    <a class="brand-mark" href="./index.html" aria-label="MOOV">MOOV</a>
+    <nav class="appbar-nav" aria-label="Seções">
+      <a href="#aoVivo">Ao vivo</a>
+      <a href="#gestao">Gestão</a>
+    </nav>
+    <a class="primary-button" href="./pages/regulacao.html">Página da regulação</a>
+  </header>
+  <p class="demo-notice" role="note"><strong>Dados simulados</strong> · Demonstração técnica; não representa ambulâncias, pacientes ou eventos em tempo real.</p>
+
+  <main id="conteudo">
+    <section class="print-only" aria-hidden="true">
+      <p class="print-notice"><strong>DEMONSTRAÇÃO · DADOS FICTÍCIOS.</strong> Não representa ambulâncias, pacientes ou atendimentos reais.</p>
+      <div id="printHeader"></div>
+    </section>
+
+    <!-- Ao vivo: mapa em tela cheia com as ambulâncias municipais em destaque -->
+    <section class="live map-card no-print" id="aoVivo" aria-label="Ao vivo">
+      <div id="map" role="region" aria-label="Mapa esquemático das ambulâncias e solicitações"></div>
+
+      <div class="live-status" aria-live="polite">
+        <span class="chip"><b id="liveBusy">--</b> em atendimento</span>
+        <span class="chip"><b id="liveFree">--</b> disponíveis</span>
+        <span class="chip alert"><b id="liveAlerts">--</b> com alerta</span>
+      </div>
+
+      <aside class="fleet-panel" aria-labelledby="fleetLiveTitle">
+        <div class="fleet-panel-head">
+          <h1 id="fleetLiveTitle">Ambulâncias municipais</h1>
+          <p class="muted small">Frota contratada · toque para ver a solicitação</p>
+        </div>
+        <ul id="fleetLive" class="fleet-live"></ul>
+        <p id="samuLive" class="samu-live"></p>
+      </aside>
+
+      <article class="detail-card" aria-label="Solicitação selecionada">
+        <div id="selectedTransfer" class="selected-panel" aria-live="polite"></div>
+        <div class="detail-timeline">
+          <div class="section-line">
+            <h2>Cronologia</h2>
+            <b id="timelineCode">Sem seleção</b>
+          </div>
+          <ol id="timeline" class="chronology empty">
+            <li>Selecione uma solicitação.</li>
+          </ol>
+        </div>
+      </article>
+
+      <p class="map-caption">
+        Posição <strong>esquemática</strong>, definida pela última etapa registrada (origem, trajeto ou destino). Não é GPS.
+        <span class="legend-inline"><i class="dot municipal"></i> Municipal <i class="dot samu"></i> SAMU 192 <i class="dot alert"></i> Alerta</span>
+      </p>
+    </section>
+
+    <!-- Gestão: indicadores, tabelas e relatórios do contrato -->
+    <section class="gestao" id="gestao" aria-labelledby="gestaoTitle">
+      <header class="gestao-head">
+        <div>
+          <span class="eyebrow" id="contextLabel">Grande Vitória · conjunto fictício</span>
+          <h2 id="gestaoTitle">Gestão do contrato</h2>
+        </div>
+        <div class="topbar-actions">
+          <button id="exportAudit" type="button" class="ghost-button">Exportar trilha de auditoria (CSV)</button>
+          <button id="exportSummary" type="button" class="ghost-button">Exportar resumo por solicitação (CSV)</button>
+          <button id="printReport" type="button" class="ghost-button">Relatório para impressão / PDF</button>
+        </div>
+      </header>
+
+      <section class="filter-bar no-print" aria-label="Filtros">
+        <label>Tipo de fluxo
+          <select id="flowType">
+            <option value="all">Todos</option>
+            <option value="municipal">Frota municipal (contratada)</option>
+            <option value="samu">SAMU 192</option>
+          </select>
+        </label>
+        <label>Etapa atual
+          <select id="stageFilter">
+            <option value="all">Todas</option>
+          </select>
+        </label>
+        <label>Veículo
+          <select id="vehicleFilter">
+            <option value="all">Todos</option>
+          </select>
+        </label>
+        <label>Destino
+          <select id="destinationFilter">
+            <option value="all">Todos</option>
+          </select>
+        </label>
+        <button id="resetFilters" type="button" class="ghost-button">Limpar filtros</button>
+      </section>
+
+      <section class="metrics" aria-label="Indicadores da frota municipal no recorte filtrado">
+        <article>
+          <small>Solicitações</small>
+          <strong id="kpiTotal">--</strong>
+          <span id="kpiTotalDetail">frota municipal</span>
+        </article>
+        <article>
+          <small>Tempo médio de resposta</small>
+          <strong id="kpiResponse">--</strong>
+          <span id="kpiResponseDetail">solicitação → chegada à origem</span>
+        </article>
+        <article>
+          <small>Tempo médio até recebimento</small>
+          <strong id="kpiTotalTime">--</strong>
+          <span id="kpiTotalTimeDetail">solicitações concluídas</span>
+        </article>
+        <article>
+          <small>Veículo retido no destino</small>
+          <strong id="kpiRetention">--</strong>
+          <span id="kpiRetentionDetail">minutos acumulados</span>
+        </article>
+        <article>
+          <small>Km registrados</small>
+          <strong id="kpiKm">--</strong>
+          <span id="kpiKmDetail">saída → chegada (hodômetro)</span>
+        </article>
+        <article>
+          <small>Lastro documental</small>
+          <strong id="kpiComplete">--</strong>
+          <span id="kpiCompleteDetail">registros exigidos presentes</span>
+        </article>
+      </section>
+
+      <section class="panel">
+        <div class="section-line">
+          <div>
+            <span>Solicitações / regulações</span>
+            <h3>Situação por código</h3>
+          </div>
+          <b id="requestCount"></b>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" id="requestTable">
+            <caption class="sr-only">Solicitações do recorte filtrado. Selecione um código para ver a cronologia.</caption>
+            <thead>
+              <tr>
+                <th scope="col">Código</th>
+                <th scope="col">Fluxo</th>
+                <th scope="col">Veículo</th>
+                <th scope="col">Origem → destino</th>
+                <th scope="col">Etapa atual</th>
+                <th scope="col">Tempo</th>
+                <th scope="col">Retenção</th>
+                <th scope="col">Km</th>
+                <th scope="col">Lastro</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="content-grid">
+        <article class="panel">
+          <div class="section-line">
+            <div>
+              <span>Gargalos</span>
+              <h3>Onde o tempo se acumula (frota municipal)</h3>
+            </div>
+          </div>
+          <div id="bottleneckList" class="bottlenecks"></div>
+          <h4 class="subhead">Retenção de veículos por destino</h4>
+          <div id="retentionList" class="bottlenecks"></div>
+        </article>
+
+        <article class="panel">
+          <div class="section-line">
+            <div>
+              <span>Frota municipal contratada</span>
+              <h3>Uso do recurso por veículo</h3>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="fleetTable">
+              <caption class="sr-only">Indicadores por veículo da frota municipal, calculados sobre todas as solicitações do conjunto.</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Veículo</th>
+                  <th scope="col">Tipo</th>
+                  <th scope="col">Solicitações</th>
+                  <th scope="col">Em serviço</th>
+                  <th scope="col">Retido no destino</th>
+                  <th scope="col">Km registrados</th>
+                  <th scope="col">Situação</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <p class="muted small">
+            Calculado sobre todas as solicitações do conjunto, independentemente do recorte. Não converte minutos ou km em
+            valores financeiros, pois isso depende das regras do contrato.
+          </p>
+        </article>
+      </section>
+
+      <section class="info-grid no-print">
+        <article class="note-card">
+          <span id="clockLabel">Relógio da demonstração</span>
+          <p><strong id="demoClock">--</strong></p>
+          <p id="localCount" class="muted">Nenhum registro local.</p>
+          <button id="resetDemo" type="button" class="ghost-button">Apagar registros locais</button>
+        </article>
+        <article class="note-card">
+          <span>Separação de responsabilidade</span>
+          <p>
+            A <strong>frota municipal contratada</strong> compõe os indicadores de frota.
+            O <strong>SAMU 192</strong> aparece identificado, mas fora da frota municipal e das páginas de registro.
+          </p>
+        </article>
+      </section>
+
+      <section class="panel architecture">
+        <span>Limites metodológicos</span>
+        <h3>O que estes números significam</h3>
+        <div class="architecture-grid">
+          <article>
+            <b>01</b>
+            <strong>Tempos</strong>
+            <p>Diferença entre horários registrados nas etapas. Etapa sem registro não entra na média (n é exibido).</p>
+          </article>
+          <article>
+            <b>02</b>
+            <strong>Retenção</strong>
+            <p>Da chegada ao destino até a liberação do veículo. Em aberto, conta até o relógio da demonstração.</p>
+          </article>
+          <article>
+            <b>03</b>
+            <strong>Lastro</strong>
+            <p>Etapas anteriores registradas e km de saída/chegada informados. Mede registro, não qualidade assistencial.</p>
+          </article>
+          <article>
+            <b>04</b>
+            <strong>Alertas</strong>
+            <p>Parâmetros de gestão configuráveis (retenção ≥ <i id="cfgRetention">--</i> min; sem veículo ≥ <i id="cfgUnassigned">--</i> min). Não são regras clínicas.</p>
+          </article>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <script src="./vendor/leaflet-1.9.4/leaflet.js"></script>
+  <script src="./js/data.js"></script>
+  <script src="./js/metrics.js"></script>
+  <script src="./js/store.js"></script>
+  <script src="./js/api.js"></script>
+  <script src="./js/routes.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>
