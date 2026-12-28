@@ -1,7 +1,5 @@
 // Cálculos de governança do MOOV. Funções puras: recebem dados e eventos, não tocam no DOM.
-// Carregado no navegador (global MOOV_METRICS) e nos testes Node (vm).
 (function (global) {
-  // Etapas da solicitação, em ordem. "profile" indica quem registra a etapa.
   const STAGES = [
     { key: "solicitada", label: "Solicitada", profile: "Regulação" },
     { key: "designada", label: "Veículo designado", profile: "Regulação" },
@@ -15,7 +13,6 @@
 
   const STAGE_INDEX = Object.fromEntries(STAGES.map((stage, index) => [stage.key, index]));
 
-  // Etapas que cada página da ponta pode registrar.
   const PROFILE_STAGES = {
     regulacao: ["solicitada", "designada"],
     motorista: ["chegada_origem", "saida_origem", "chegada_destino", "liberado"],
@@ -23,12 +20,9 @@
     destino: ["recebido"]
   };
 
-  // "2026-05-06T08:15" → minutos desde a época, sem depender do fuso do navegador.
   function toMinutes(value) {
     const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value || "");
-    if (!match) {
-      return null;
-    }
+    if (!match) return null;
     const [, y, mo, d, h, mi] = match.map(Number);
     return Date.UTC(y, mo - 1, d, h, mi) / 60000;
   }
@@ -47,13 +41,17 @@
     return STAGES[STAGE_INDEX[key]]?.label || key;
   }
 
-  // Eventos do conjunto de dados + registros locais da demonstração, ordenados pela etapa.
+  function requestDate(events) {
+    const first = at(events, "solicitada") || events[0]?.at || "";
+    const match = /^(\d{4}-\d{2}-\d{2})/.exec(first);
+    return match ? match[1] : null;
+  }
+
   function eventsFor(request, localEvents = []) {
     const base = request.events.map(event => ({ ...event, source: "conjunto fictício" }));
     const seen = new Set(base.map(b => b.key));
     const local = localEvents
       .filter(event => {
-        // Vale o primeiro registro de cada etapa; repetições são ignoradas.
         if (event.code !== request.code || seen.has(event.key)) return false;
         seen.add(event.key);
         return true;
@@ -78,25 +76,18 @@
     return events.find(event => event.key === key)?.at || null;
   }
 
-  // Lastro documental: cada etapa alcançada exige as anteriores e, quando aplicável, o km.
   function completeness(events) {
     const reached = lastStage(events);
-    if (reached === null) {
-      return { done: 0, total: 0, missing: [] };
-    }
+    if (reached === null) return { done: 0, total: 0, missing: [] };
     const missing = [];
     let total = 0;
     for (const stage of STAGES.slice(0, STAGE_INDEX[reached] + 1)) {
       const event = events.find(e => e.key === stage.key);
       total += 1;
-      if (!event) {
-        missing.push(`${stage.label}: etapa sem registro`);
-      }
+      if (!event) missing.push(`${stage.label}: etapa sem registro`);
       if (stage.requiresKm) {
         total += 1;
-        if (!event || !Number.isFinite(event.km)) {
-          missing.push(`${stage.label}: km não informado`);
-        }
+        if (!event || !Number.isFinite(event.km)) missing.push(`${stage.label}: km não informado`);
       }
     }
     return { done: total - missing.length, total, missing };
@@ -104,8 +95,6 @@
 
   function summarize(request, events, now, config = {}) {
     const last = lastStage(events);
-    // SAMU 192 é exibido mas não é acompanhado pelo MOOV: etapas não registradas aqui não viram
-    // lacuna, pendência, retenção ou alerta (seriam números inventados a partir da ausência de registro).
     const municipal = request.flowType === "municipal";
     const finishedAt = at(events, "recebido");
     const arrivedAt = at(events, "chegada_destino");
@@ -120,16 +109,14 @@
       vehicleId: request.vehicleId,
       originId: request.originId,
       destinationId: request.destinationId,
+      date: requestDate(events),
       stage: last,
       stageLabel: last ? stageLabel(last) : "Sem registro",
       municipal,
       next: municipal ? nextStage(events) : null,
-      // Solicitação → recebimento (ou até agora, se em andamento).
       totalMin: minutesBetween(at(events, "solicitada"), finishedAt || now),
       finished: Boolean(finishedAt),
-      // Solicitação → chegada do veículo à origem.
       responseMin: minutesBetween(at(events, "solicitada"), at(events, "chegada_origem")),
-      // Tempo do veículo parado no destino até ser liberado (ou até agora).
       retentionMin: municipal && arrivedAt ? minutesBetween(arrivedAt, releasedAt || now) : null,
       retentionOpen: Boolean(municipal && arrivedAt && !releasedAt),
       km: Number.isFinite(kmStart) && Number.isFinite(kmEnd) ? kmEnd - kmStart : null,
@@ -151,18 +138,37 @@
 
   function mean(values) {
     const valid = values.filter(Number.isFinite);
-    if (!valid.length) {
-      return { mean: null, n: 0 };
-    }
+    if (!valid.length) return { mean: null, n: 0 };
     return { mean: Math.round(valid.reduce((sum, v) => sum + v, 0) / valid.length), n: valid.length };
   }
 
-  // Duração média de cada transição entre etapas consecutivas (apenas pares registrados).
+  function median(values) {
+    const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
+    if (!sorted.length) return { median: null, n: 0 };
+    const mid = Math.floor(sorted.length / 2);
+    const val = sorted.length % 2 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+    return { median: val, n: sorted.length };
+  }
+
+  function percentile(values, p = 90) {
+    const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
+    if (!sorted.length) return { value: null, n: 0 };
+    const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
+    return { value: Math.round(sorted[idx]), n: sorted.length };
+  }
+
   function stageDurations(eventLists) {
     return STAGES.slice(1).map((stage, i) => {
       const previous = STAGES[i];
       const values = eventLists.map(events => minutesBetween(at(events, previous.key), at(events, stage.key)));
-      return { from: previous.key, to: stage.key, label: `${previous.label} → ${stage.label}`, ...mean(values) };
+      return {
+        from: previous.key,
+        to: stage.key,
+        label: `${previous.label} → ${stage.label}`,
+        ...mean(values),
+        median: median(values).median,
+        p90: percentile(values, 90).value
+      };
     });
   }
 
@@ -181,7 +187,8 @@
         name: units.find(u => u.id === id)?.name || id,
         totalMin: entry.values.reduce((a, b) => a + b, 0),
         open: entry.open,
-        ...mean(entry.values)
+        ...mean(entry.values),
+        median: median(entry.values).median
       }))
       .sort((a, b) => b.totalMin - a.totalMin);
   }
@@ -208,34 +215,18 @@
       });
   }
 
-  // CSV com escape de aspas e proteção contra injeção de fórmulas em planilhas.
   function toCsv(rows) {
     const cell = value => {
       let text = value === null || value === undefined ? "" : String(value);
-      if (/^[=+\-@\t\r]/.test(text)) {
-        text = "'" + text;
-      }
+      if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
       return /[",;\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
     };
     return rows.map(row => row.map(cell).join(";")).join("\r\n");
   }
 
   global.MOOV_METRICS = {
-    STAGES,
-    STAGE_INDEX,
-    PROFILE_STAGES,
-    toMinutes,
-    fromMinutes,
-    minutesBetween,
-    stageLabel,
-    eventsFor,
-    nextStage,
-    completeness,
-    summarize,
-    mean,
-    stageDurations,
-    groupRetention,
-    fleetSummary,
-    toCsv
+    STAGES, STAGE_INDEX, PROFILE_STAGES, toMinutes, fromMinutes, minutesBetween, stageLabel, requestDate,
+    eventsFor, nextStage, completeness, summarize, mean, median, percentile, stageDurations, groupRetention,
+    fleetSummary, toCsv
   };
 })(typeof window !== "undefined" ? window : globalThis);
