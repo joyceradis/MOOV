@@ -7,10 +7,12 @@ const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
+  '.ico': 'image/x-icon',
   '.png': 'image/png',
   '.svg': 'image/svg+xml'
 };
 
+const ALLOWED_ROOT_FILES = new Set(['index.html', 'favicon.svg', 'favicon.ico', 'favicon-32x32.png', 'apple-touch-icon.png']);
 const ALLOWED_DIRS = ['css', 'js', 'pages', 'vendor'];
 
 // Mesma política das páginas: connect-src restrito à própria origem (a API) e ao roteador das rotas pelas ruas.
@@ -39,7 +41,7 @@ export function resolveStatic(root, pathname) {
   const relative = normalize(path === '/' ? '/index.html' : path).replace(/^[/\\]+/, '');
   if (relative.split(/[/\\]/).some(part => part === '..' || part.startsWith('.'))) return null;
   const [first] = relative.split(/[/\\]/);
-  if (relative !== 'index.html' && !ALLOWED_DIRS.includes(first)) return null;
+  if (!ALLOWED_ROOT_FILES.has(relative) && !ALLOWED_DIRS.includes(first)) return null;
   if (!TYPES[extname(relative)]) return null;
   const file = join(root, relative);
   return file.startsWith(root.endsWith(sep) ? root : root + sep) ? file : null;
