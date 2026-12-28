@@ -5,8 +5,6 @@ import { transaction } from './db.mjs';
 import { DUMMY_HASH, hashPassword, newToken, sha256, verifyPassword } from './security.mjs';
 
 const M = globalThis.MOOV_METRICS;
-
-// Eventos do banco já são únicos por etapa; só ordena pela sequência de etapas.
 const ordered = request => [...request.events].sort((a, b) => M.STAGE_INDEX[a.key] - M.STAGE_INDEX[b.key]);
 
 export const ROLES = ['admin', 'gestor', 'regulacao'];
@@ -23,7 +21,6 @@ export class DomainError extends Error {
   }
 }
 
-// Relógio: "agora" no fuso de operação, no formato usado pelas etapas (AAAA-MM-DDTHH:MM).
 export function makeClock({ timeZone = 'America/Sao_Paulo', now = () => Date.now() } = {}) {
   const format = new Intl.DateTimeFormat('sv-SE', {
     timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
@@ -41,7 +38,9 @@ export function createService(db, clock = makeClock(), options = {}) {
   const log = (actor, action, target = null) =>
     db.prepare('INSERT INTO access_log (at, actor, action, target) VALUES (?, ?, ?, ?)').run(clock.iso(), actor, action, target);
 
-  // ---------- usuários e sessões ----------
+  function purgeExpiredSessions() {
+    db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(clock.nowMs());
+  }
 
   function createUser(username, password, role) {
     if (!/^[a-z0-9._-]{3,40}$/.test(username || '')) throw new DomainError(400, 'Usuário inválido.');
@@ -51,7 +50,25 @@ export function createService(db, clock = makeClock(), options = {}) {
     log('sistema', 'usuario.criado', `${username}:${role}`);
   }
 
+  function listUsers() {
+    return db.prepare('SELECT username, role, active, created_at AS createdAt FROM users ORDER BY username').all()
+      .map(u => ({ username: u.username, role: u.role, active: Boolean(u.active), createdAt: u.createdAt }));
+  }
+
+  function setUserActive(username, active) {
+    const user = db.prepare('SELECT id, username FROM users WHERE username = ?').get(String(username || ''));
+    if (!user) throw new DomainError(404, 'Usuário não encontrado.');
+    const flag = active ? 1 : 0;
+    transaction(db, () => {
+      db.prepare('UPDATE users SET active = ? WHERE id = ?').run(flag, user.id);
+      if (!flag) db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
+      log('sistema', flag ? 'usuario.ativado' : 'usuario.desativado', user.username);
+    });
+    return { username: user.username, active: Boolean(flag) };
+  }
+
   function login(username, password) {
+    purgeExpiredSessions();
     const user = db.prepare('SELECT * FROM users WHERE username = ? AND active = 1').get(String(username || ''));
     const ok = verifyPassword(String(password || ''), user ? user.password_hash : DUMMY_HASH) && Boolean(user);
     if (!ok) {
@@ -76,8 +93,6 @@ export function createService(db, clock = makeClock(), options = {}) {
   function logout(token) {
     db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(token));
   }
-
-  // ---------- leitura ----------
 
   const units = () => db.prepare('SELECT id, name, type, lat, lng FROM units ORDER BY id').all()
     .map(u => ({ id: u.id, name: u.name, type: u.type, coords: [u.lat, u.lng] }));
@@ -116,7 +131,6 @@ export function createService(db, clock = makeClock(), options = {}) {
     return allRequests().map(r => ({ request: r, summary: M.summarize(r, ordered(r), now, config()) }));
   }
 
-  // Tudo o que o painel precisa numa chamada: unidades, frota, parâmetros e solicitações com etapas e resumo.
   function dashboard() {
     const now = clock.local();
     return {
@@ -152,63 +166,70 @@ export function createService(db, clock = makeClock(), options = {}) {
     return M.fleetSummary(fleet(), rows.map(x => x.summary), rows.map(x => ordered(x.request)), clock.local());
   }
 
-  // ---------- trilha encadeada ----------
-
   function canonical(e) {
     return JSON.stringify([e.code, e.stage, e.at, e.profile, e.actor, e.km ?? null, e.vehicle_id ?? null, e.note ?? null, e.recorded_at]);
   }
 
-  // Grava uma etapa: valida sequência, encadeia o hash e insere (chamar dentro de transação).
   function appendEventTx({ code, stage, profile, actor, km = null, vehicleId = null, note = null }) {
-    {
-      const request = requestRow(code);
-      if (!request) throw new DomainError(404, 'Solicitação não encontrada.');
-      if (request.flowType !== 'municipal') throw new DomainError(409, 'Fluxo SAMU 192 não é registrado pela frota municipal.');
-      const next = M.nextStage(ordered(request));
-      if (!next || next.key !== stage) throw new DomainError(409, 'Etapa fora de sequência.');
-      if (next.requiresKm) {
-        if (!Number.isInteger(km) || km < 0 || km > 9_999_999) throw new DomainError(400, 'Informe o km do hodômetro (número inteiro).');
-        const previous = request.events.filter(e => Number.isFinite(e.km)).map(e => e.km).pop();
-        if (Number.isFinite(previous) && km < previous) throw new DomainError(400, `Km menor que o registrado anteriormente (${previous}).`);
-      } else {
-        km = null;
-      }
-      if (stage === 'designada') {
-        const vehicle = fleet().find(v => v.id === vehicleId && v.flowType === 'municipal');
-        if (!vehicle) throw new DomainError(400, 'Selecione um veículo da frota municipal.');
-        if (request.vehicleId && request.vehicleId !== vehicleId) throw new DomainError(409, `Solicitação já vinculada ao veículo ${request.vehicleId}.`);
-        if (busyVehicles(code).has(vehicleId)) throw new DomainError(409, `${vehicleId} está em atendimento ou retido no destino.`);
-      } else {
-        vehicleId = null;
-      }
-      const cleanNote = note ? String(note).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, NOTE_MAX) || null : null;
-      const prev = db.prepare('SELECT hash FROM events ORDER BY seq DESC LIMIT 1').get()?.hash || GENESIS;
-      const row = { code, stage, at: clock.local(), profile, actor, km, vehicle_id: vehicleId, note: cleanNote, recorded_at: clock.iso() };
-      const hash = sha256(prev + canonical(row));
-      db.prepare(`INSERT INTO events (code, stage, at, profile, actor, km, vehicle_id, note, recorded_at, prev_hash, hash)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(code, stage, row.at, profile, actor, km, vehicleId, cleanNote, row.recorded_at, prev, hash);
-      log(actor, `etapa.${stage}`, code);
-      return { code, key: stage, at: row.at, profile, ...(km === null ? {} : { km }), ...(vehicleId ? { vehicleId } : {}) };
+    const request = requestRow(code);
+    if (!request) throw new DomainError(404, 'Solicitação não encontrada.');
+    if (request.flowType !== 'municipal') throw new DomainError(409, 'Fluxo SAMU 192 não é registrado pela frota municipal.');
+    const next = M.nextStage(ordered(request));
+    if (!next || next.key !== stage) throw new DomainError(409, 'Etapa fora de sequência.');
+    if (next.requiresKm) {
+      if (!Number.isInteger(km) || km < 0 || km > 9_999_999) throw new DomainError(400, 'Informe o km do hodômetro (número inteiro).');
+      const previous = request.events.filter(e => Number.isFinite(e.km)).map(e => e.km).pop();
+      if (Number.isFinite(previous) && km < previous) throw new DomainError(400, `Km menor que o registrado anteriormente (${previous}).`);
+    } else {
+      km = null;
     }
+    if (stage === 'designada') {
+      const vehicle = fleet().find(v => v.id === vehicleId && v.flowType === 'municipal');
+      if (!vehicle) throw new DomainError(400, 'Selecione um veículo da frota municipal.');
+      if (request.vehicleId && request.vehicleId !== vehicleId) throw new DomainError(409, `Solicitação já vinculada ao veículo ${request.vehicleId}.`);
+      if (busyVehicles(code).has(vehicleId)) throw new DomainError(409, `${vehicleId} está em atendimento ou retido no destino.`);
+    } else {
+      vehicleId = null;
+    }
+    const cleanNote = note ? String(note).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, NOTE_MAX) || null : null;
+    const prev = db.prepare('SELECT hash FROM events ORDER BY seq DESC LIMIT 1').get()?.hash || GENESIS;
+    const row = { code, stage, at: clock.local(), profile, actor, km, vehicle_id: vehicleId, note: cleanNote, recorded_at: clock.iso() };
+    const hash = sha256(prev + canonical(row));
+    db.prepare(`INSERT INTO events (code, stage, at, profile, actor, km, vehicle_id, note, recorded_at, prev_hash, hash)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(code, stage, row.at, profile, actor, km, vehicleId, cleanNote, row.recorded_at, prev, hash);
+    log(actor, `etapa.${stage}`, code);
+    return { code, key: stage, at: row.at, profile, ...(km === null ? {} : { km }), ...(vehicleId ? { vehicleId } : {}) };
   }
 
   const appendEvent = input => transaction(db, () => appendEventTx(input));
 
-  // Recalcula a cadeia inteira; aponta o primeiro evento adulterado, removido ou reordenado.
   function verifyChain() {
     let prev = GENESIS;
     const rows = db.prepare('SELECT * FROM events ORDER BY seq').all();
     for (const row of rows) {
       if (row.prev_hash !== prev || sha256(prev + canonical(row)) !== row.hash) {
-        return { ok: false, count: rows.length, brokenAt: Number(row.seq) };
+        return { ok: false, count: rows.length, brokenAt: Number(row.seq), verifiedAt: clock.iso() };
       }
       prev = row.hash;
     }
-    return { ok: true, count: rows.length, head: prev };
+    return { ok: true, count: rows.length, head: prev, verifiedAt: clock.iso() };
   }
 
-  // ---------- regulação ----------
+  function exportSummaryCsv(actor) {
+    log(actor, 'exportacao.resumo');
+    const unitMap = new Map(units().map(u => [u.id, u.name]));
+    const name = id => unitMap.get(id) || '—';
+    const lines = [['codigo', 'regulacao', 'fluxo', 'veiculo', 'origem', 'destino', 'etapa_atual', 'tempo_total_min', 'concluida', 'resposta_min', 'retencao_min', 'retencao_aberta', 'km', 'lastro_presente', 'lastro_exigido', 'lacunas', 'alertas']];
+    for (const { summary: s } of summaries()) {
+      lines.push([
+        s.code, s.regulationCode, s.flowType, s.vehicleId || '', name(s.originId), name(s.destinationId), s.stageLabel,
+        s.totalMin, s.finished ? 'sim' : 'nao', s.responseMin ?? '', s.retentionMin ?? '', s.retentionOpen ? 'sim' : 'nao',
+        s.km ?? '', s.completeness.done, s.completeness.total, s.completeness.missing.join(' | '), s.alerts.join(' | ')
+      ]);
+    }
+    return M.toCsv(lines);
+  }
 
   function createRequest(user, { originId, destinationId, regulationCode }) {
     const all = units();
@@ -253,8 +274,6 @@ export function createService(db, clock = makeClock(), options = {}) {
     return Number(result.changes);
   }
 
-  // ---------- ponta (link temporário) ----------
-
   function resolveLink(token) {
     const link = token && db.prepare('SELECT * FROM links WHERE token_hash = ?').get(sha256(token));
     if (!link || link.revoked_at !== null || link.expires_at <= clock.nowMs()) {
@@ -263,7 +282,6 @@ export function createService(db, clock = makeClock(), options = {}) {
     return link;
   }
 
-  // Visão da ponta: apenas dados logísticos da solicitação vinculada ao link.
   function frontView(token) {
     const link = resolveLink(token);
     const request = requestRow(link.code);
@@ -271,6 +289,8 @@ export function createService(db, clock = makeClock(), options = {}) {
     const next = M.nextStage(events);
     const name = id => units().find(u => u.id === id)?.name || '—';
     const last = events.at(-1);
+    const prevKm = events.filter(e => Number.isFinite(e.km)).map(e => e.km).pop();
+    const allowNext = next && M.PROFILE_STAGES[link.profile].includes(next.key);
     return {
       code: request.code,
       regulationCode: request.regulationCode,
@@ -279,10 +299,15 @@ export function createService(db, clock = makeClock(), options = {}) {
       destination: name(request.destinationId),
       vehicleId: request.vehicleId,
       lastStage: last ? { key: last.key, label: M.stageLabel(last.key), at: last.at } : null,
-      nextStage: next && M.PROFILE_STAGES[link.profile].includes(next.key)
-        ? { key: next.key, label: next.label, requiresKm: Boolean(next.requiresKm) }
+      nextStage: allowNext
+        ? {
+            key: next.key,
+            label: next.label,
+            requiresKm: Boolean(next.requiresKm),
+            ...(next.requiresKm && Number.isFinite(prevKm) ? { minKm: prevKm } : {})
+          }
         : null,
-      waitingFor: next && !M.PROFILE_STAGES[link.profile].includes(next.key) ? { label: next.label, profile: next.profile } : null,
+      waitingFor: next && !allowNext ? { label: next.label, profile: next.profile } : null,
       expiresAt: new Date(link.expires_at).toISOString()
     };
   }
@@ -295,8 +320,8 @@ export function createService(db, clock = makeClock(), options = {}) {
   }
 
   return {
-    createUser, login, authenticate, logout, units, fleet, summaries, dashboard, getRequest, fleetSummary,
-    appendEvent, verifyChain, createRequest, designate, issueLink, revokeLinks, frontView, frontRecord, busyVehicles,
-    log, toCsv: M.toCsv, stageLabel: M.stageLabel, STAGES: M.STAGES
+    createUser, listUsers, setUserActive, login, authenticate, logout, units, fleet, summaries, dashboard, getRequest,
+    fleetSummary, appendEvent, verifyChain, exportSummaryCsv, createRequest, designate, issueLink, revokeLinks,
+    frontView, frontRecord, busyVehicles, log, toCsv: M.toCsv, stageLabel: M.stageLabel, STAGES: M.STAGES
   };
 }
