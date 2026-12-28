@@ -1,9 +1,11 @@
 // Banco do MOOV operacional. SQLite embutido (node:sqlite) para desenvolvimento e testes;
 // o SQL é deliberadamente simples para migrar a PostgreSQL quando a hospedagem for escolhida.
+import { existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
 const SCHEMA = `
 PRAGMA foreign_keys = ON;
+PRAGMA busy_timeout = 5000;
 
 CREATE TABLE IF NOT EXISTS units (
   id TEXT PRIMARY KEY,
@@ -86,6 +88,11 @@ CREATE TABLE IF NOT EXISTS access_log (
   target TEXT
 );
 
+CREATE INDEX IF NOT EXISTS idx_events_code ON events(code);
+CREATE INDEX IF NOT EXISTS idx_links_code ON links(code);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+CREATE INDEX IF NOT EXISTS idx_access_log_at ON access_log(at);
+
 CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
 BEGIN SELECT RAISE(ABORT, 'trilha de eventos é append-only'); END;
 CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
@@ -106,7 +113,6 @@ export function openDatabase(path = ':memory:') {
   return db;
 }
 
-// Executa fn dentro de uma transação; desfaz tudo se lançar.
 export function transaction(db, fn) {
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -117,4 +123,17 @@ export function transaction(db, fn) {
     db.exec('ROLLBACK');
     throw error;
   }
+}
+
+export function backupDatabase(db, targetPath) {
+  const clean = String(targetPath || '').trim();
+  if (!clean || clean === ':memory:' || clean.includes('\0')) {
+    throw new Error('Caminho de destino inválido para backup.');
+  }
+  if (existsSync(clean)) {
+    throw new Error('O arquivo de destino já existe; escolha um novo nome para preservar backups anteriores.');
+  }
+  const escaped = clean.replace(/'/g, "''");
+  db.exec(`VACUUM INTO '${escaped}'`);
+  return clean;
 }
