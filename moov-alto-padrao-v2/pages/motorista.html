@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'" />
+  <meta name="referrer" content="no-referrer" />
+  <meta name="theme-color" content="#0d9488" />
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="../favicon-32x32.png" />
+  <link rel="shortcut icon" href="../favicon.ico" />
+  <link rel="apple-touch-icon" sizes="180x180" href="../apple-touch-icon.png" />
+  <title>MOOV | Página do motorista</title>
+  <link rel="stylesheet" href="../css/styles.css" />
+</head>
+
+<body class="form-body" data-profile="motorista">
+  <main class="form-shell">
+    <p class="demo-notice" role="note"><strong>Simulação com dados fictícios.</strong> O registro fica apenas neste navegador; nenhum dado é enviado a servidor. Não preencher com dados reais.</p>
+    <header>
+      <a class="brand-mark" href="../index.html">MOOV</a>
+      <p class="muted">Dados logísticos mínimos da solicitação.</p>
+      <h1>Registro do motorista</h1>
+    </header>
+
+    <section class="panel form-card">
+      <form id="codeLookup" hidden>
+        <label for="codeInput">Código da solicitação</label>
+        <input id="codeInput" autocomplete="off" autocapitalize="characters" placeholder="Ex.: SOL-260506-P01-001" required />
+        <p id="lookupMessage" class="muted" role="status"></p>
+        <div class="form-actions">
+          <button type="submit">Abrir solicitação</button>
+          <a href="../index.html">Voltar ao painel</a>
+        </div>
+      </form>
+
+      <div id="requestView" hidden>
+        <div class="transfer-summary">
+          <div><small>Código da solicitação</small><strong id="sumCode">--</strong></div>
+          <div><small>Regulação</small><strong id="sumRegulation">--</strong></div>
+          <div><small>Origem</small><strong id="sumOrigin">--</strong></div>
+          <div><small>Destino</small><strong id="sumDestination">--</strong></div>
+          <div><small>Veículo</small><strong id="sumVehicle">--</strong></div>
+          <div><small>Última etapa</small><strong id="sumStage">--</strong></div>
+        </div>
+
+        <div class="privacy-note">
+          Esta página não exibe nem solicita nome, CPF, CNS, diagnóstico, CID, exames ou prontuário.
+        </div>
+
+        <p id="blockedMessage" class="blocked-message" role="status" hidden></p>
+
+        <form id="stageForm" hidden>
+          <p class="next-stage">Etapa a registrar: <strong id="nextStage">--</strong></p>
+          <div id="kmGroup" hidden>
+            <label for="kmField">Km do hodômetro</label>
+            <input id="kmField" inputmode="numeric" pattern="[0-9]*" placeholder="Ex.: 45021" />
+            <small id="kmHint" class="muted small"></small>
+          </div>
+
+          <label for="routeCondition">Condição operacional do trajeto</label>
+          <select id="routeCondition" data-note-label="Trajeto">
+            <option value="">Sem intercorrência operacional</option>
+            <option>Trânsito intenso</option>
+            <option>Acesso dificultado</option>
+            <option>Espera na origem</option>
+            <option>Espera no destino</option>
+            <option>Outra intercorrência logística</option>
+          </select>
+
+          <label class="check-item">
+            <input type="checkbox" id="confirmVehicle" data-note-label="Veículo designado confirmado" required />
+            Confirmo que estou no veículo designado para esta solicitação.
+          </label>
+
+          <label for="noteField">Observação operacional mínima</label>
+          <textarea id="noteField" maxlength="120" data-note-label="Obs" placeholder="Ex.: trânsito intenso, espera na portaria, acesso bloqueado..."></textarea>
+          <small class="muted">Não inclua dados de paciente. Máx. 120 caracteres.</small>
+
+          <div class="form-actions">
+            <button type="submit">Registrar etapa</button>
+            <a href="../index.html">Voltar ao painel</a>
+          </div>
+        </form>
+
+        <div class="success" id="success" role="status" aria-live="polite"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="../js/data.js"></script>
+  <script src="../js/metrics.js"></script>
+  <script src="../js/store.js"></script>
+  <script src="../js/api.js"></script>
+  <script src="../js/registro.js"></script>
+</body>
+</html>
