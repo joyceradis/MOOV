@@ -1,4 +1,5 @@
-// server/app.mjs
+// Camada HTTP do MOOV operacional: sem dependências, só JSON, cabeçalhos de segurança em toda resposta.
+// Com staticRoot, também entrega o painel e as páginas da ponta na mesma origem (fora de /api/).
 import { DomainError } from './service.mjs';
 import { serveStatic } from './static.mjs';
 
@@ -57,6 +58,7 @@ function readJson(req) {
   });
 }
 
+// Authorization: "Bearer <sessão>" (usuários) ou "Link <token>" (ponta). Tokens nunca vão na URL.
 function credential(req, scheme) {
   const match = /^(\w+)\s+([A-Za-z0-9_-]{20,200})$/.exec(req.headers.authorization || '');
   return match && match[1] === scheme ? match[2] : null;
@@ -64,6 +66,7 @@ function credential(req, scheme) {
 
 export function createApp(service, { trustProxy = false, staticRoot = null } = {}) {
   const failures = new Map();
+
   const clientIp = req => (trustProxy && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || '?';
 
   function pruneFailures(now) {
@@ -99,6 +102,7 @@ export function createApp(service, { trustProxy = false, staticRoot = null } = {
   const READ = ['admin', 'gestor', 'regulacao'];
   const routes = [
     ['GET', /^\/api\/health$/, () => ({ ok: true })],
+
     ['POST', /^\/api\/session$/, async req => {
       const ip = clientIp(req);
       if (limited(ip)) throw new DomainError(429, 'Muitas tentativas. Aguarde 15 minutos.');
@@ -119,11 +123,13 @@ export function createApp(service, { trustProxy = false, staticRoot = null } = {
       const { username, role } = requireUser(req);
       return { username, role };
     }],
+
     ['GET', /^\/api\/units$/, req => (requireUser(req, READ), service.units())],
     ['GET', /^\/api\/fleet$/, req => (requireUser(req, READ), service.fleetSummary())],
     ['GET', /^\/api\/dashboard$/, req => (requireUser(req, READ), service.dashboard())],
     ['GET', /^\/api\/requests$/, req => (requireUser(req, READ), service.summaries().map(x => x.summary))],
     ['GET', /^\/api\/requests\/([A-Z0-9-]{5,40})$/, (req, [code]) => (requireUser(req, READ), service.getRequest(code))],
+
     ['POST', /^\/api\/requests$/, async req => {
       const user = requireUser(req, ['regulacao']);
       return { code: service.createRequest(user, await readJson(req)) };
@@ -140,6 +146,7 @@ export function createApp(service, { trustProxy = false, staticRoot = null } = {
       const user = requireUser(req, ['regulacao']);
       return { revoked: service.revokeLinks(user, code) };
     }],
+
     ['GET', /^\/api\/audit\/verify$/, req => (requireUser(req, ['admin', 'gestor']), service.verifyChain())],
     ['GET', /^\/api\/export\/audit\.csv$/, req => {
       const user = requireUser(req, ['admin', 'gestor']);
@@ -151,12 +158,13 @@ export function createApp(service, { trustProxy = false, staticRoot = null } = {
             e.at, e.profile, e.actor, Number.isFinite(e.km) ? e.km : '', e.note || '']);
         }
       }
-      return { csv: '\ufeff' + service.toCsv(lines), filename: 'moov-trilha-auditoria.csv' };
+      return { csv: '﻿' + service.toCsv(lines), filename: 'moov-trilha-auditoria.csv' };
     }],
     ['GET', /^\/api\/export\/summary\.csv$/, req => {
       const user = requireUser(req, ['admin', 'gestor']);
-      return { csv: '\ufeff' + service.exportSummaryCsv(user.actor), filename: 'moov-resumo-solicitacoes.csv' };
+      return { csv: '﻿' + service.exportSummaryCsv(user.actor), filename: 'moov-resumo-solicitacoes.csv' };
     }],
+
     ['GET', /^\/api\/ponta$/, req => service.frontView(credential(req, 'Link'))],
     ['POST', /^\/api\/ponta\/events$/, async req => {
       const token = credential(req, 'Link');

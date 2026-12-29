@@ -1767,9 +1767,8 @@ textarea:focus-visible {
   }
 }
 
-.print-only { display: none; }
-
 /* ---------- Alto Padrão: Tema Escuro, Trilha de 8 Etapas, Medidores e Busca ---------- */
+
 :root[data-theme="dark"] {
   --bg: #0b1120;
   --panel: #111827;
@@ -1819,6 +1818,27 @@ textarea:focus-visible {
   color: #042f2e;
 }
 
+:root[data-theme="dark"] .primary-button:hover,
+:root[data-theme="dark"] .form-actions button:hover,
+:root[data-theme="dark"] .pending-list button:hover {
+  background: var(--cyan-strong);
+  border-color: var(--cyan-strong);
+}
+
+:root[data-theme="dark"] .privacy-note {
+  color: var(--cyan-strong);
+}
+
+:root[data-theme="dark"] .blocked-message {
+  background: #2b1d07;
+  border-color: #6b460e;
+  color: #fcd34d;
+}
+
+:root[data-theme="dark"] .chronology:not(.empty) li::before {
+  box-shadow: 0 0 0 3px var(--panel);
+}
+
 @media (min-width: 1101px) {
   .fleet-panel,
   .detail-card,
@@ -1830,8 +1850,13 @@ textarea:focus-visible {
   }
 }
 
+.filter-bar label {
+  min-width: 0;
+}
+
 .filter-bar input[type="search"] {
   width: 100%;
+  min-width: 0;
   font: inherit;
   font-size: 14px;
   color: var(--text);
@@ -1866,9 +1891,14 @@ textarea:focus-visible {
 .stage-pill.next { background: var(--orange); }
 .stage-pill.gap { background: var(--red); }
 
+.bottleneck-item > div {
+  min-width: 0;
+}
+
 .bottleneck-meter {
   display: block;
   width: 100%;
+  min-width: 0;
   height: 5px;
   margin-top: 8px;
   border: 0;
@@ -1913,33 +1943,54 @@ textarea:focus-visible {
   border-color: color-mix(in srgb, var(--red) 35%, var(--line-strong)) !important;
 }
 
-@media (max-width: 520px) {
+#kmHint {
+  display: block;
+  margin-top: 6px;
+}
+
+#kmHint:empty {
+  display: none;
+}
+
+/* Responsividade fina da barra superior para telas estreitas (zero overflow em 375px e 320px) */
+@media (max-width: 720px) {
   .appbar {
     gap: 8px;
-    padding: 0 10px;
+    padding: 0 12px;
   }
 
-  .brand-mark {
-    gap: 6px;
+  .appbar-nav {
+    display: none;
+  }
+
+  .appbar .brand-mark {
     font-size: 17px;
+    gap: 6px;
   }
 
-  .theme-toggle {
+  .appbar .brand-mark::before {
+    width: 24px;
+    height: 24px;
+  }
+
+  .appbar .theme-toggle {
     margin-left: auto;
     min-height: 32px;
-    padding: 6px 9px;
+    padding: 5px 10px;
     font-size: 11.5px;
   }
 
   .appbar .primary-button {
     margin-left: 0;
     min-height: 32px;
-    padding: 6px 10px;
+    padding: 5px 10px;
     font-size: 11.5px;
   }
 }
 
 /* ---------- Relatório para impressão ---------- */
+.print-only { display: none; }
+
 @media print {
   @page { size: A4; margin: 14mm; }
   :root {

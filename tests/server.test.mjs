@@ -193,6 +193,22 @@ test('senha fraca é recusada na criação de usuário; perfil inválido também
   assert.throws(() => service.createUser('outro', PASSWORD, 'superuser'), /Perfil inválido/);
 });
 
+test('gestão de usuários (listagem, desativação com revogação de sessão) e resumo CSV auditado', async () => {
+  service.createUser('temporaria', PASSWORD, 'gestor');
+  assert.ok(service.listUsers().some(u => u.username === 'temporaria' && u.active === true));
+  const tempToken = await login('temporaria');
+  assert.equal((await call('GET', '/api/me', { token: tempToken })).status, 200);
+
+  service.setUserActive('temporaria', false);
+  assert.equal((await call('GET', '/api/me', { token: tempToken })).status, 401);
+
+  const gestoraToken = await login('gestora');
+  const summaryRes = await call('GET', '/api/export/summary.csv', { token: gestoraToken });
+  assert.equal(summaryRes.status, 200);
+  assert.match(summaryRes.headers.get('content-type'), /text\/csv/);
+  assert.match(summaryRes.text, /SOL-260506-P03-004/);
+});
+
 test('limite de tentativas de login por IP', async () => {
   for (let i = 0; i < 10; i += 1) {
     await call('POST', '/api/session', { body: { username: 'x', password: 'errada-errada-1' } });

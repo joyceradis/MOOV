@@ -179,8 +179,7 @@
   }
 
   async function init() {
-    API.initTheme();
-
+    API.initTheme?.();
     if (await API.detect()) {
       live.user = await API.ensureLogin(["regulacao"], "Página da regulação: abertura de solicitações e designação de veículo.");
       try {

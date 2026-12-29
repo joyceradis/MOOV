@@ -1,4 +1,5 @@
-// Painel da gestão: calcula indicadores, filtra recortes e desenha o mapa ao vivo (posição esquemática).
+// Painel da gestão: calcula indicadores e desenha o mapa ao vivo (posição esquemática, trajeto pelas ruas).
+// Conectado ao servidor (MOOV_API), lê /api/dashboard após login; senão, conjunto fictício + registros locais.
 const M = window.MOOV_METRICS;
 const S = window.MOOV_STORE;
 const API = window.MOOV_API;
@@ -18,9 +19,15 @@ function unitName(id) {
 }
 
 function formatMin(value) {
-  if (!Number.isFinite(value)) return "—";
-  if (value < 60) return `${value} min`;
-  if (value >= 2 * 1440) return `${Math.floor(value / 1440)} d ${Math.floor((value % 1440) / 60)} h`;
+  if (!Number.isFinite(value)) {
+    return "—";
+  }
+  if (value < 60) {
+    return `${value} min`;
+  }
+  if (value >= 2 * 1440) {
+    return `${Math.floor(value / 1440)} d ${Math.floor((value % 1440) / 60)} h`;
+  }
   return `${Math.floor(value / 60)} h ${String(value % 60).padStart(2, "0")} min`;
 }
 
@@ -36,12 +43,14 @@ function flowLabel(flowType) {
   return flowType === "samu" ? "SAMU 192" : "Municipal";
 }
 
+// ---------- dados derivados ----------
+
 function computeAll() {
   if (live.dashboard) {
     const rows = live.dashboard.requests.map(request => ({
       request,
       events: request.events,
-      summary: { ...request.summary, date: request.summary.date || M.requestDate(request.events) }
+      summary: { ...request.summary, date: request.summary.date || M.requestDate?.(request.events) || null }
     }));
     return { rows, now: live.dashboard.now, localCount: 0 };
   }
@@ -101,15 +110,17 @@ function filtered(rows) {
   });
 }
 
+// ---------- KPIs ----------
+
 function updateKPIs(rows) {
   const summaries = rows.map(r => r.summary).filter(s => s.municipal);
   const samu = rows.length - summaries.length;
   const responseVals = summaries.map(s => s.responseMin);
   const totalVals = summaries.filter(s => s.finished).map(s => s.totalMin);
   const response = M.mean(responseVals);
-  const responseMed = M.median(responseVals);
+  const responseMed = M.median ? M.median(responseVals) : { median: null, n: 0 };
   const total = M.mean(totalVals);
-  const totalMed = M.median(totalVals);
+  const totalMed = M.median ? M.median(totalVals) : { median: null, n: 0 };
   const retention = summaries.map(s => s.retentionMin).filter(Number.isFinite);
   const km = summaries.map(s => s.km).filter(Number.isFinite);
   const done = summaries.reduce((a, s) => a + s.completeness.done, 0);
@@ -132,6 +143,8 @@ function updateKPIs(rows) {
   ELEMENTS.kpiComplete.textContent = required ? `${Math.round((done / required) * 100)}%` : "—";
   ELEMENTS.kpiCompleteDetail.textContent = `${done} de ${required} registros exigidos`;
 }
+
+// ---------- tabela de solicitações ----------
 
 function renderRequestTable(rows, total) {
   ELEMENTS.requestCount.textContent = `${rows.length} de ${total}`;
@@ -156,6 +169,8 @@ function renderRequestTable(rows, total) {
       </tr>`;
   }).join("");
 }
+
+// ---------- seleção e cronologia ----------
 
 function frontLinks(code) {
   const q = encodeURIComponent(code);
@@ -253,6 +268,8 @@ function selectRequest(code, rows) {
   markSelectedMarker(code);
 }
 
+// ---------- gargalos e frota ----------
+
 function renderBottlenecks(allRows) {
   const rows = allRows.filter(r => r.summary.municipal);
   const durations = M.stageDurations(rows.map(r => r.events)).filter(d => d.n).sort((a, b) => b.mean - a.mean);
@@ -262,7 +279,7 @@ function renderBottlenecks(allRows) {
       <div class="bottleneck-item">
         <div>
           <strong>${escapeHtml(d.label)}</strong>
-          <span>média de ${d.n} registro(s) · mediana ${formatMin(d.median)}</span>
+          <span>média de ${d.n} registro(s)${Number.isFinite(d.median) ? ` · mediana ${formatMin(d.median)}` : ""}</span>
           <progress class="bottleneck-meter" value="${d.mean}" max="${maxDur}"></progress>
         </div>
         <div class="bottleneck-badge">${formatMin(d.mean)}</div>
@@ -276,7 +293,7 @@ function renderBottlenecks(allRows) {
       <div class="bottleneck-item">
         <div>
           <strong>${escapeHtml(r.name)}</strong>
-          <span>média ${formatMin(r.mean)} · mediana ${formatMin(r.median)} · n=${r.n}${r.open ? ` · ${r.open} em aberto` : ""}</span>
+          <span>média ${formatMin(r.mean)}${Number.isFinite(r.median) ? ` · mediana ${formatMin(r.median)}` : ""} · n=${r.n}${r.open ? ` · ${r.open} em aberto` : ""}</span>
           <progress class="bottleneck-meter" value="${r.totalMin}" max="${maxRet}"></progress>
         </div>
         <div class="bottleneck-badge">${formatMin(r.totalMin)}</div>
@@ -297,6 +314,8 @@ function renderFleet(all) {
       <td>${v.current ? `Em atendimento: ${escapeHtml(v.current)}` : "Disponível"}</td>
     </tr>`).join("");
 }
+
+// ---------- ao vivo: mapa e frota municipal ----------
 
 const AMBULANCE_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true">
   <path d="M2.5 7.2c0-.94.76-1.7 1.7-1.7h9.6c.94 0 1.7.76 1.7 1.7V9h2.9c.55 0 1.06.26 1.38.7l1.9 2.6c.2.28.32.62.32.97V16c0 .55-.45 1-1 1h-.85a2.6 2.6 0 0 0-5.1 0H9.95a2.6 2.6 0 0 0-5.1 0H3.5c-.55 0-1-.45-1-1Z" fill="currentColor"/>
@@ -389,7 +408,9 @@ function addLine(coords, options, onClick) {
 }
 
 function drawMap(all) {
-  if (!state.map) return;
+  if (!state.map) {
+    return;
+  }
   state.layers.forEach(layer => layer.remove());
   state.layers = [];
   state.markers = new Map();
@@ -504,8 +525,10 @@ function renderLive(all) {
     : "";
 }
 
+// ---------- exportação ----------
+
 function download(filename, text) {
-  const blob = new Blob(["\ufeff" + text], { type: "text/csv;charset=utf-8" });
+  const blob = new Blob(["﻿" + text], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -521,7 +544,7 @@ async function exportAudit() {
   if (live.user) {
     try {
       const csv = await API.call("GET", "/api/export/audit.csv");
-      download(`moov-trilha-auditoria-${now.replace(/[:T]/g, "")}.csv`, String(csv).replace(/^\ufeff/, ""));
+      download(`moov-trilha-auditoria-${now.replace(/[:T]/g, "")}.csv`, String(csv).replace(/^﻿/, ""));
     } catch (error) {
       ELEMENTS.localCount.textContent = `Exportação não concluída: ${error.message}`;
     }
@@ -546,6 +569,8 @@ function exportSummary() {
   ]));
   download(`moov-resumo-solicitacoes-${live.user ? "" : "DEMO-"}${now.replace(/[:T]/g, "")}.csv`, M.toCsv(lines));
 }
+
+// ---------- relatório para impressão ----------
 
 function selectedText(select) {
   return select?.options[select.selectedIndex]?.textContent || "Todos";
@@ -572,6 +597,8 @@ function renderPrintHeader() {
     <p class="print-small">Definições e limites metodológicos ao final. SAMU 192 fora dos indicadores da frota municipal.
       A tabela de frota considera todas as solicitações do conjunto, independentemente do recorte.</p>`;
 }
+
+// ---------- ciclo ----------
 
 function refreshDashboard() {
   const all = computeAll();
@@ -640,7 +667,7 @@ function applyLiveChrome(user) {
 }
 
 async function initApp() {
-  API.initTheme();
+  API.initTheme?.();
 
   [
     "flowType", "stageFilter", "vehicleFilter", "destinationFilter", "dateFilter", "alertFilter", "searchFilter",

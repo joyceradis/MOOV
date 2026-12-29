@@ -14,7 +14,9 @@ O mapa mostra a última etapa registrada, sem rastreamento por GPS. Todos os dad
 
 **Painel da gestão (`index.html`)**
 - Indicadores da **frota municipal** calculados dos registros (SAMU 192 contado à parte): tempo médio de resposta (solicitação → chegada à origem), tempo até o recebimento, retenção do veículo no destino, km por hodômetro, lastro documental — sempre com `n`.
-- Tabela por código com etapa atual, alertas, retenção e lacunas; filtros por fluxo, etapa, veículo e destino.
+- Tabela por código com etapa atual, alertas, retenção e lacunas; busca rápida (`/`), filtro por data, fluxo, etapa, veículo, destino e situação (alerta ativo, lacuna documental, retenção).
+- Modo claro e escuro para salas de regulação, barra visual das 8 etapas e barras proporcionais com mediana nos gargalos.
+- Verificação criptográfica da trilha SHA-256 pelo painel (gestão/admin) e revogação imediata de links ativos (regulação) no modo conectado.
 - Cronologia da solicitação (horário, perfil, origem do registro, intervalo entre etapas) e lacunas explícitas.
 - Gargalos: transições mais lentas e retenção de veículos por destino. Uso da frota por veículo.
 - Exportação CSV da trilha de auditoria e do resumo por solicitação (protegida contra injeção de fórmulas).
@@ -41,6 +43,8 @@ node server/main.mjs seed-demo           # carga do conjunto fictício
 MOOV_NEW_PASSWORD='uma-senha-longa-123' node server/main.mjs create-user ana gestor
 MOOV_NEW_PASSWORD='outra-senha-longa-456' node server/main.mjs create-user rita regulacao
 node server/main.mjs serve               # painel + API em http://127.0.0.1:8787
+node server/main.mjs verify-audit        # confere encadeamento SHA-256 da trilha
+node server/main.mjs backup copia.sqlite # gera backup atômico após validar a trilha
 ```
 
 O servidor entrega o painel, as páginas e a API na mesma origem. As páginas detectam o servidor (`GET /api/health`) e passam a usá-lo:
