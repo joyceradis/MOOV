@@ -100,4 +100,4 @@ ROADMAP.md / SECURITY.md
 
 ## Licença
 
-Código sob [GPL-3.0](LICENSE). Nomes de instituições no conjunto fictício não indicam vínculo, homologação ou autorização.
+O código possui todos os direitos reservados à autora, Dra. Joyce Radis de Souza de Oliveira. A biblioteca Leaflet em `vendor/leaflet-1.9.4/` permanece sob a licença BSD-2-Clause. Nomes de instituições no conjunto fictício não indicam vínculo, homologação ou autorização.

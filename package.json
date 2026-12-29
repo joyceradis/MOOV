@@ -2,7 +2,7 @@
   "name": "moov",
   "private": true,
   "description": "MOOV — protótipo estático de governança de frota de ambulâncias (dados fictícios).",
-  "license": "GPL-3.0-only",
+  "license": "UNLICENSED",
   "scripts": {
     "check": "find js tests server -type f \\( -name '*.js' -o -name '*.mjs' \\) -print0 | xargs -0 -n1 node --check",
     "test": "node --test tests/*.test.mjs",
