@@ -449,3 +449,32 @@ test('layout móvel: sem rolagem horizontal no painel e nas páginas da ponta', 
     await context.close();
   }
 });
+
+test('painel e ponta: busca rápida, filtro de situação, tema escuro sem sujar localStorage e dica de km', async () => {
+  const { context } = await newContext();
+  const { page, errors } = await open(context, '/index.html');
+
+  // Tema escuro usa apenas sessionStorage; localStorage pode conter o cache de rotas.
+  await page.click('#themeToggle');
+  assert.equal(await page.getAttribute('html', 'data-theme'), 'dark');
+  assert.equal(await page.evaluate(() => localStorage.getItem('moov-theme')), null);
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('moov-theme')), 'dark');
+
+  // Filtro por situação: lacuna documental isola SOL-260506-P03-004.
+  await page.selectOption('#alertFilter', 'gap');
+  await assertText(page, '#kpiTotal', '1');
+  await page.click('#resetFilters');
+  await assertText(page, '#kpiTotal', '6');
+
+  // Busca textual rápida filtra por código de regulação.
+  await page.fill('#searchFilter', '1140');
+  await assertText(page, '#kpiTotal', '1');
+  await page.click('#resetFilters');
+  await assertText(page, '#kpiTotal', '6');
+
+  // Dica de leitura anterior do hodômetro na página do motorista.
+  const { page: driver } = await open(context, '/pages/motorista.html?codigo=SOL-260506-P01-001');
+  assert.match(await driver.textContent('#kmHint'), /45021 km/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

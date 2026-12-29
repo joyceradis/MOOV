@@ -1,4 +1,7 @@
 // Conexão com o servidor MOOV e utilitários compartilhados de sessão, links da ponta e tema visual.
+// Se a página foi entregue pelo servidor (GET /api/health responde), usa a API com login;
+// senão (GitHub Pages, arquivo local), segue em modo demonstração.
+// A sessão e o tema ficam em sessionStorage (não sujam localStorage); o link da ponta vem em #link=...
 (function (global) {
   const SESSION_KEY = "moov-session";
   const LINK_KEY = "moov-link-";
@@ -7,11 +10,19 @@
   const PROFILE_PAGES = [["motorista", "Motorista"], ["enfermagem", "Equipe"], ["destino", "Destino"]];
 
   function storage(kind) {
-    try { return global[kind]; } catch { return null; }
+    try {
+      return global[kind];
+    } catch {
+      return null;
+    }
   }
 
   function read(key) {
-    try { return storage("sessionStorage")?.getItem(key) || null; } catch { return null; }
+    try {
+      return storage("sessionStorage")?.getItem(key) || null;
+    } catch {
+      return null;
+    }
   }
 
   function write(key, value) {
@@ -19,7 +30,9 @@
       const s = storage("sessionStorage");
       if (value === null) s?.removeItem(key);
       else s?.setItem(key, value);
-    } catch { /* sem sessionStorage */ }
+    } catch {
+      // Sem sessionStorage: vale só enquanto a página estiver aberta.
+    }
   }
 
   const memory = {};
@@ -31,7 +44,9 @@
 
   function initTheme(buttonSelector = "#themeToggle") {
     const saved = read(THEME_KEY);
-    if (saved === "dark") document.documentElement.dataset.theme = "dark";
+    if (saved === "dark") {
+      document.documentElement.dataset.theme = "dark";
+    }
     const btn = document.querySelector(buttonSelector);
     if (!btn) return;
     const syncLabel = () => {
@@ -74,10 +89,13 @@
     }
     const type = res.headers.get("content-type") || "";
     const payload = type.includes("application/json") ? await res.json().catch(() => null) : await res.text();
-    if (!res.ok) throw new ApiError(res.status, (payload && payload.error) || `Erro ${res.status}.`);
+    if (!res.ok) {
+      throw new ApiError(res.status, (payload && payload.error) || `Erro ${res.status}.`);
+    }
     return payload;
   }
 
+  // Chamada autenticada como usuário; sessão expirada volta para a tela de login.
   async function call(method, path, body) {
     try {
       return await request(method, path, { body, auth: `Bearer ${getSession()}` });
@@ -90,6 +108,7 @@
     }
   }
 
+  // Detecta o servidor uma vez por página.
   let detected = null;
   function detect() {
     if (!detected) {
@@ -111,6 +130,7 @@
     return node;
   }
 
+  // Tela de login sobre a página. Resolve com o usuário quando o perfil é um dos aceitos.
   function loginScreen(roles, title) {
     document.body.classList.add("auth-pending");
     return new Promise(resolve => {
@@ -156,12 +176,15 @@
     });
   }
 
+  // Usa a sessão guardada se ainda valer; senão pede login.
   async function ensureLogin(roles, title) {
     if (getSession()) {
       try {
         const me = await request("GET", "/api/me", { auth: `Bearer ${getSession()}` });
         if (roles.includes(me.role)) return me;
-      } catch { /* sessão inválida */ }
+      } catch {
+        // Sessão expirada ou inválida: pede login de novo.
+      }
       setSession(null);
     }
     return loginScreen(roles, title);
@@ -173,6 +196,8 @@
     if (token) await request("DELETE", "/api/session", { auth: `Bearer ${token}` }).catch(() => {});
     global.location.reload();
   }
+
+  // ---------- links da ponta ----------
 
   async function issueFrontLinks(code) {
     const links = [];
@@ -254,6 +279,7 @@
     return wrap;
   }
 
+  // Token do link da ponta: lido do fragmento (#link=...), guardado na aba e removido da barra de endereço.
   function takeLinkToken(profile) {
     const match = /(?:^#|&)link=([A-Za-z0-9_-]{20,200})/.exec(global.location.hash);
     if (match) {

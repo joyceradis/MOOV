@@ -1,4 +1,6 @@
-// js/registro.js — versão aprimorada com dica contextual de hodômetro e suporte a tema
+// Páginas da ponta (motorista, equipe, destino). Mostram apenas dados logísticos e registram a próxima etapa.
+// Conectadas ao servidor: abertas pelo link individual emitido pela regulação (#link=...), gravam pela API.
+// Demonstração: abertas com ?codigo=<código>, gravam no armazenamento local do navegador.
 (function () {
   const M = window.MOOV_METRICS;
   const S = window.MOOV_STORE;
@@ -6,8 +8,13 @@
   const CODE_PATTERN = /^[A-Z0-9-]{5,40}$/;
   const PROFILE_LABEL = { motorista: "motorista", enfermagem: "equipe", destino: "destino" };
 
-  const $ = selector => document.querySelector(selector);
-  const unitName = id => MOOV_DATA.units.find(unit => unit.id === id)?.name || "—";
+  function $(selector) {
+    return document.querySelector(selector);
+  }
+
+  function unitName(id) {
+    return MOOV_DATA.units.find(unit => unit.id === id)?.name || "—";
+  }
 
   function setText(selector, value) {
     const el = $(selector);
@@ -24,6 +31,7 @@
     return { code: CODE_PATTERN.test(raw) ? raw : "", invalid: raw !== "" && !CODE_PATTERN.test(raw) };
   }
 
+  // Monta a observação a partir dos campos marcados com data-note-label (sem dados de paciente).
   function collectNote(form) {
     const parts = [];
     form.querySelectorAll("[data-note-label]").forEach(field => {
@@ -69,6 +77,7 @@
     showStage(next ? { ...next, minKm: prevKm } : null, blocked);
   }
 
+  // Mostra a próxima etapa do perfil ou o motivo do bloqueio (comum aos dois modos).
   function showStage(next, blocked) {
     show("#stageForm", !blocked);
     show("#blockedMessage", Boolean(blocked));
@@ -86,6 +95,8 @@
     }
     $("#stageForm").dataset.stage = next.key;
   }
+
+  // ---------- modo conectado ----------
 
   async function renderLive(profile, token) {
     if (!token) {
@@ -172,8 +183,10 @@
     box.textContent = text;
   }
 
+  // ---------- início ----------
+
   async function init() {
-    API.initTheme();
+    API.initTheme?.();
     const profile = document.body.dataset.profile;
     if (await API.detect()) {
       await initLive(profile);

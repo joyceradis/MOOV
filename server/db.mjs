@@ -113,6 +113,7 @@ export function openDatabase(path = ':memory:') {
   return db;
 }
 
+// Executa fn dentro de uma transação; desfaz tudo se lançar.
 export function transaction(db, fn) {
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -125,6 +126,7 @@ export function transaction(db, fn) {
   }
 }
 
+// Gera cópia íntegra e atômica do banco SQLite (hot backup), recusando sobrescrever arquivo existente.
 export function backupDatabase(db, targetPath) {
   const clean = String(targetPath || '').trim();
   if (!clean || clean === ':memory:' || clean.includes('\0')) {

@@ -5,6 +5,8 @@ import { transaction } from './db.mjs';
 import { DUMMY_HASH, hashPassword, newToken, sha256, verifyPassword } from './security.mjs';
 
 const M = globalThis.MOOV_METRICS;
+
+// Eventos do banco já são únicos por etapa; só ordena pela sequência de etapas.
 const ordered = request => [...request.events].sort((a, b) => M.STAGE_INDEX[a.key] - M.STAGE_INDEX[b.key]);
 
 export const ROLES = ['admin', 'gestor', 'regulacao'];
@@ -21,6 +23,7 @@ export class DomainError extends Error {
   }
 }
 
+// Relógio: "agora" no fuso de operação, no formato usado pelas etapas (AAAA-MM-DDTHH:MM).
 export function makeClock({ timeZone = 'America/Sao_Paulo', now = () => Date.now() } = {}) {
   const format = new Intl.DateTimeFormat('sv-SE', {
     timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
@@ -37,6 +40,8 @@ export function createService(db, clock = makeClock(), options = {}) {
 
   const log = (actor, action, target = null) =>
     db.prepare('INSERT INTO access_log (at, actor, action, target) VALUES (?, ?, ?, ?)').run(clock.iso(), actor, action, target);
+
+  // ---------- usuários e sessões ----------
 
   function purgeExpiredSessions() {
     db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(clock.nowMs());
@@ -94,6 +99,8 @@ export function createService(db, clock = makeClock(), options = {}) {
     db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(token));
   }
 
+  // ---------- leitura ----------
+
   const units = () => db.prepare('SELECT id, name, type, lat, lng FROM units ORDER BY id').all()
     .map(u => ({ id: u.id, name: u.name, type: u.type, coords: [u.lat, u.lng] }));
   const fleet = () => db.prepare('SELECT id, flow_type AS flowType, type, operator FROM vehicles ORDER BY id').all()
@@ -131,6 +138,7 @@ export function createService(db, clock = makeClock(), options = {}) {
     return allRequests().map(r => ({ request: r, summary: M.summarize(r, ordered(r), now, config()) }));
   }
 
+  // Tudo o que o painel precisa numa chamada: unidades, frota, parâmetros e solicitações com etapas e resumo.
   function dashboard() {
     const now = clock.local();
     return {
@@ -166,10 +174,13 @@ export function createService(db, clock = makeClock(), options = {}) {
     return M.fleetSummary(fleet(), rows.map(x => x.summary), rows.map(x => ordered(x.request)), clock.local());
   }
 
+  // ---------- trilha encadeada ----------
+
   function canonical(e) {
     return JSON.stringify([e.code, e.stage, e.at, e.profile, e.actor, e.km ?? null, e.vehicle_id ?? null, e.note ?? null, e.recorded_at]);
   }
 
+  // Grava uma etapa: valida sequência, encadeia o hash e insere (chamar dentro de transação).
   function appendEventTx({ code, stage, profile, actor, km = null, vehicleId = null, note = null }) {
     const request = requestRow(code);
     if (!request) throw new DomainError(404, 'Solicitação não encontrada.');
@@ -204,6 +215,7 @@ export function createService(db, clock = makeClock(), options = {}) {
 
   const appendEvent = input => transaction(db, () => appendEventTx(input));
 
+  // Recalcula a cadeia inteira; aponta o primeiro evento adulterado, removido ou reordenado.
   function verifyChain() {
     let prev = GENESIS;
     const rows = db.prepare('SELECT * FROM events ORDER BY seq').all();
@@ -230,6 +242,8 @@ export function createService(db, clock = makeClock(), options = {}) {
     }
     return M.toCsv(lines);
   }
+
+  // ---------- regulação ----------
 
   function createRequest(user, { originId, destinationId, regulationCode }) {
     const all = units();
@@ -274,6 +288,8 @@ export function createService(db, clock = makeClock(), options = {}) {
     return Number(result.changes);
   }
 
+  // ---------- ponta (link temporário) ----------
+
   function resolveLink(token) {
     const link = token && db.prepare('SELECT * FROM links WHERE token_hash = ?').get(sha256(token));
     if (!link || link.revoked_at !== null || link.expires_at <= clock.nowMs()) {
@@ -282,6 +298,7 @@ export function createService(db, clock = makeClock(), options = {}) {
     return link;
   }
 
+  // Visão da ponta: apenas dados logísticos da solicitação vinculada ao link.
   function frontView(token) {
     const link = resolveLink(token);
     const request = requestRow(link.code);

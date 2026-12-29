@@ -175,3 +175,12 @@ test('CSV neutraliza também @, tabulação e retorno de carro no início da cé
   assert.equal(M.toCsv([['@SUM(1)', '\tx', '+1']]), "'@SUM(1);'\tx;'+1");
   assert.equal(M.toCsv([['\rcmd']]), "\"'\rcmd\"");
 });
+
+test('mediana, percentil P90 e data civil da solicitação funcionam sobre pares válidos', () => {
+  assert.deepEqual({ ...M.median([20, null, 6, 16, 12]) }, { median: 14, n: 4 });
+  assert.deepEqual({ ...M.median([5, 50, 10]) }, { median: 10, n: 3 });
+  assert.deepEqual({ ...M.median([]) }, { median: null, n: 0 });
+  assert.deepEqual({ ...M.percentile([2, 2, 2, 4, 8, 8, 15], 90) }, { value: 15, n: 7 });
+  assert.equal(M.requestDate([{ key: 'solicitada', at: '2026-05-06T08:15' }]), '2026-05-06');
+  assert.equal(summary('SOL-260506-P01-001').date, '2026-05-06');
+});
